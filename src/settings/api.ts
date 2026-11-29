@@ -1,5 +1,6 @@
 import { File } from 'expo-file-system';
 
+import { ApiError } from '@/api/client';
 import { api } from '@/api/session';
 
 import { TYPE_OF, type Resolved, type SettingKey } from './logic';
@@ -7,6 +8,19 @@ import type { Company, Coupon, CouponMode } from './shop-details';
 
 /** Every setting as this branch sees it (needs `settings.view`). Values come typed: real true/false and decimal text. */
 export const resolvedSettings = () => api.get<Resolved[]>('/settings/resolved/');
+
+/**
+ * The same answer for the till, open to anyone signed in to the shop: a cashier has no `settings.view` but must round as the server
+ * will. A server from before this address existed answers 404, and the settings page's own read is used instead.
+ */
+export async function tillSettings(): Promise<Resolved[]> {
+  try {
+    return await api.get<Resolved[]>('/settings/effective/');
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return resolvedSettings();
+    throw e;
+  }
+}
 
 type Stored = { id: string; key: string; branch: string | null };
 

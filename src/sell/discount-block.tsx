@@ -90,7 +90,7 @@ export function DiscountBlock({ d, total, customerName }: { d: Discounts; total:
           <Line label="Total" value={formatBDT(total)} />
           {d.coupon ? <Line label="Coupon" value={`−${formatBDT(d.coupon.discount)}`} tone="good" /> : null}
           {d.points > 0 ? <Line label="Points" value={`−${formatBDT(d.pointsWorth)}`} tone="good" /> : null}
-          {compareMoney(d.totals.rounding, '0') !== 0 ? <Line label="Rounded to a whole taka" value={`${compareMoney(d.totals.rounding, '0') > 0 ? '+' : '−'}${formatBDT(d.totals.rounding.replace('-', ''))}`} /> : null}
+          {compareMoney(d.totals.rounding, '0') !== 0 ? <Line label={d.rounding === 'down_0_10' ? 'Rounded down to 10 paisa' : 'Rounded to a whole taka'} value={`${compareMoney(d.totals.rounding, '0') > 0 ? '+' : '−'}${formatBDT(d.totals.rounding.replace('-', ''))}`} /> : null}
           <Line label="To pay" value={formatBDT(d.totals.final)} strong />
         </View>
       ) : null}

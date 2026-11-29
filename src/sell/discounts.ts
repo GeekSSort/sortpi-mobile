@@ -1,9 +1,9 @@
 import { ApiError } from '../api/client.ts';
 import { parseMoney, type Money } from '../lib/money.ts';
-import type { Resolved } from '../settings/logic.ts';
+import type { Resolved, RoundingRule } from '../settings/logic.ts';
 
 /**
- * What a coupon, customer points and "round to a whole taka" do to the total, in the order the server applies them
+ * What a coupon, customer points and the shop's rounding rule do to the total, in the order the server applies them
  * (`apps/sales/services.py`): coupon off the bill, then points off what is left, then the rounding, last.
  * The phone only works this out to show the figure before paying. The server prices the sale again and refuses a payment
  * above its own total, naming it, so a difference is shown as a message and never as a wrong sale.
@@ -19,12 +19,20 @@ export function roundWhole(amount: Money): Money {
   return (a.minus(whole).gte('0.4') ? whole.plus(1) : whole).toFixed(2);
 }
 
+/** The payable under the shop's rule, worked from the paisa figure as the server does. Zero and below are left alone. */
+export function roundByRule(amount: Money, rule: RoundingRule): Money {
+  if (rule === 'whole') return roundWhole(amount);
+  const a = parseMoney(q2(parseMoney(amount)));
+  if (rule !== 'down_0_10' || a.lte(0)) return a.toFixed(2);
+  return a.times(10).round(0, 0).div(10).toFixed(2); // round down, never up
+}
+
 export type Totals = { afterCoupon: Money; afterPoints: Money; final: Money; rounding: Money };
 
-export function finalTotal(o: { total: Money; coupon?: Money; points?: Money; rounds: boolean }): Totals {
+export function finalTotal(o: { total: Money; coupon?: Money; points?: Money; rounding: RoundingRule }): Totals {
   const afterCoupon = q2(atLeastZero(parseMoney(o.total).minus(o.coupon ?? '0')));
   const afterPoints = q2(atLeastZero(parseMoney(afterCoupon).minus(o.points ?? '0')));
-  const final = o.rounds ? roundWhole(afterPoints) : afterPoints;
+  const final = roundByRule(afterPoints, o.rounding);
   return { afterCoupon, afterPoints, final, rounding: q2(parseMoney(final).minus(afterPoints)) };
 }
 

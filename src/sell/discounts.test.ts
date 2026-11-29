@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { ApiError } from '../api/client.ts';
-import { couponText, describeDiscountError, finalTotal, pointsDiscount, readLoyalty, redeemablePoints, roundWhole, totalFromRefusal } from './discounts.ts';
+import { couponText, describeDiscountError, finalTotal, pointsDiscount, readLoyalty, redeemablePoints, roundByRule, roundWhole, totalFromRefusal } from './discounts.ts';
 
 test('round to a whole taka: .40 and above goes up, under .40 goes down, and it is not half-up', () => {
   assert.equal(roundWhole('100.39'), '100.00');
@@ -15,11 +15,11 @@ test('round to a whole taka: .40 and above goes up, under .40 goes down, and it 
 });
 
 test('the total goes coupon, then points, then rounding, as the server does', () => {
-  assert.deepEqual(finalTotal({ total: '503.51', rounds: false }), { afterCoupon: '503.51', afterPoints: '503.51', final: '503.51', rounding: '0.00' });
-  const t = finalTotal({ total: '503.51', coupon: '50.35', points: '50.00', rounds: true });
+  assert.deepEqual(finalTotal({ total: '503.51', rounding: 'none' }), { afterCoupon: '503.51', afterPoints: '503.51', final: '503.51', rounding: '0.00' });
+  const t = finalTotal({ total: '503.51', coupon: '50.35', points: '50.00', rounding: 'whole' });
   assert.deepEqual(t, { afterCoupon: '453.16', afterPoints: '403.16', final: '403.00', rounding: '-0.16' });
-  assert.equal(finalTotal({ total: '100.00', coupon: '150.00', rounds: true }).final, '0.00'); // never below zero
-  assert.equal(finalTotal({ total: '100.40', rounds: true }).rounding, '0.60');
+  assert.equal(finalTotal({ total: '100.00', coupon: '150.00', rounding: 'whole' }).final, '0.00'); // never below zero
+  assert.equal(finalTotal({ total: '100.40', rounding: 'whole' }).rounding, '0.60');
 });
 
 const rows = (o: Record<string, unknown>) => Object.entries(o).map(([key, value]) => ({ key, value, resolved_from: 'default' }));
@@ -73,4 +73,20 @@ test('coupon refusals have plain sentences, and codes are typed upper case', () 
   assert.match(say('COUPON_INACTIVE'), /switched off/);
   assert.equal(say('SOMETHING_NEW'), 'raw');
   assert.equal(couponText('  eid10 '), 'EID10');
+});
+
+// The server's own cases (RoundingRuleTests.cs), as the total it charges.
+test('the payable under each rounding rule, as the server works it', () => {
+  assert.equal(roundByRule('23.47', 'down_0_10'), '23.40');
+  assert.equal(roundByRule('23.40', 'down_0_10'), '23.40');
+  assert.equal(roundByRule('23.49', 'down_0_10'), '23.40');
+  assert.equal(roundByRule('0.05', 'down_0_10'), '0.00');
+  assert.equal(roundByRule('100', 'down_0_10'), '100.00');
+  assert.equal(roundByRule('-5.03', 'down_0_10'), '-5.03');
+  assert.equal(roundByRule('99.50', 'whole'), '100.00');
+  assert.equal(roundByRule('99.39', 'whole'), '99.00');
+  assert.equal(roundByRule('99.40', 'whole'), '100.00');
+  assert.equal(roundByRule('23.47', 'none'), '23.47');
+  const t = finalTotal({ total: '23.47', rounding: 'down_0_10' });
+  assert.deepEqual([t.final, t.rounding], ['23.40', '-0.07']);
 });

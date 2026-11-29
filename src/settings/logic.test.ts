@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { ApiError } from '../api/client.ts';
-import { checkPercent, checkTarget, describeSettingsError, methodProblem, moveUp, parseMethods, presetAdded, readShop, serializeMethods, tenderOf, toPercent, UNIT_PRESETS, unitBody, unitProblem, unusedUsual } from './logic.ts';
+import { checkPercent, checkTarget, describeSettingsError, methodProblem, moveUp, parseMethods, presetAdded, readShop, roundingRuleOf, roundingWrites, serializeMethods, tenderOf, toPercent, UNIT_PRESETS, unitBody, unitProblem, unusedUsual } from './logic.ts';
 
 test('a fraction the server keeps reads as the percent a person says, and back', () => {
   assert.equal(toPercent('0.15'), '15');
@@ -110,4 +110,19 @@ test('every refusal has a plain sentence', () => {
   assert.match(say('DUPLICATE_RESOURCE'), /already/);
   assert.equal(say('SOMETHING_NEW'), 'raw');
   assert.equal(describeSettingsError(new Error('x')), 'Something went wrong. Try again.');
+});
+
+test('the rounding rule is read as the server reads it, and both rows are written together', () => {
+  const rows = (rule?: string, whole?: boolean) => [
+    ...(rule === undefined ? [] : [{ key: 'pos.rounding_rule', value: rule, resolved_from: 'organization' }]),
+    ...(whole === undefined ? [] : [{ key: 'pos.round_to_whole', value: whole, resolved_from: 'organization' }]),
+  ];
+  assert.equal(roundingRuleOf(rows()), 'none');
+  assert.equal(roundingRuleOf(rows(undefined, true)), 'whole');
+  assert.equal(roundingRuleOf(rows('down_0_10', true)), 'down_0_10');
+  assert.equal(roundingRuleOf(rows('whole', false)), 'whole');
+  assert.equal(roundingRuleOf(rows('none', true)), 'whole'); // the server falls back to the older switch
+  assert.equal(roundingRuleOf(rows('none', false)), 'none');
+  assert.deepEqual(roundingWrites('down_0_10'), [{ key: 'pos.rounding_rule', value: 'down_0_10' }, { key: 'pos.round_to_whole', value: 'false' }]);
+  assert.deepEqual(roundingWrites('whole'), [{ key: 'pos.rounding_rule', value: 'whole' }, { key: 'pos.round_to_whole', value: 'true' }]);
 });
