@@ -11,6 +11,7 @@ export const KEYS = {
   negativeStock: 'inventory.allow_negative_stock',
   partial: 'pos.allow_partial_payment',
   roundWhole: 'pos.round_to_whole',
+  roundingRule: 'pos.rounding_rule',
   refundPaid: 'sales.refund_requires_paid',
   barcodes: 'catalog.use_barcodes',
   activeUnit: 'inventory.default_unit_id',
@@ -27,6 +28,7 @@ export const TYPE_OF: Record<SettingKey, ValueType> = {
   'inventory.allow_negative_stock': 'BOOL',
   'pos.allow_partial_payment': 'BOOL',
   'pos.round_to_whole': 'BOOL',
+  'pos.rounding_rule': 'STRING',
   'sales.refund_requires_paid': 'BOOL',
   'catalog.use_barcodes': 'BOOL',
   'inventory.default_unit_id': 'STRING',
@@ -45,6 +47,23 @@ export function toPercent(raw: unknown): string {
   }
 }
 
+/** How the payable is rounded: not at all, to the nearest whole taka, or down to the 0.10 step (23.47 is paid as 23.40). */
+export type RoundingRule = 'none' | 'whole' | 'down_0_10';
+
+/** The rule in force, read as the server reads it: `pos.rounding_rule` when it names one, else the older whole-taka switch. */
+export function roundingRuleOf(rows: Resolved[]): RoundingRule {
+  const at = (k: string) => rows.find((r) => r.key === k)?.value;
+  const rule = String(at(KEYS.roundingRule) ?? '').trim().toLowerCase();
+  if (rule === 'whole' || rule === 'down_0_10') return rule;
+  return asBool(at(KEYS.roundWhole), false) ? 'whole' : 'none';
+}
+
+/** Both rows a rounding change writes, the rule first, as the website does: the older switch is kept in step for anything that only reads it. */
+export const roundingWrites = (rule: RoundingRule): { key: SettingKey; value: string }[] => [
+  { key: KEYS.roundingRule, value: rule },
+  { key: KEYS.roundWhole, value: rule === 'whole' ? 'true' : 'false' },
+];
+
 export type Shop = {
   vat: string;
   maxDiscount: string;
@@ -53,7 +72,7 @@ export type Shop = {
   vatIncluded: boolean;
   negativeStock: boolean;
   partial: boolean;
-  roundWhole: boolean;
+  rounding: RoundingRule;
   refundPaid: boolean;
   barcodes: boolean;
   methods: string[];
@@ -81,7 +100,7 @@ export function readShop(rows: Resolved[]): Shop {
     vatIncluded: asBool(at(KEYS.vatIncluded), true),
     negativeStock: asBool(at(KEYS.negativeStock), false),
     partial: asBool(at(KEYS.partial), false),
-    roundWhole: asBool(at(KEYS.roundWhole), false),
+    rounding: roundingRuleOf(rows),
     refundPaid: asBool(at(KEYS.refundPaid), true),
     barcodes: asBool(at(KEYS.barcodes), true),
     methods: parseMethods(at(KEYS.methods)),

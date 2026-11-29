@@ -20,7 +20,7 @@ import { usePrefs } from '@/i18n/prefs';
 import { haptics } from '@/lib/haptics';
 import { formatBDT } from '@/lib/money';
 import { getCompany, listCoupons, listUnitRows, resolvedSettings, saveSetting } from '@/settings/api';
-import { checkPercent, checkTarget, describeSettingsError, KEYS, readShop, type Resolved, type SettingKey, type Shop } from '@/settings/logic';
+import { checkPercent, checkTarget, describeSettingsError, KEYS, readShop, roundingWrites, type Resolved, type RoundingRule, type SettingKey, type Shop } from '@/settings/logic';
 import { readPoints } from '@/settings/points';
 import { Pill } from '@/products/variant-card';
 import { PAPERS } from '@/sell/paper';
@@ -37,6 +37,11 @@ const RESOLVED = ['settings', 'resolved'];
 const SYSTEM_PRINTING = ['settings', 'system-printing'];
 const BLUETOOTH_PRINTER = ['settings', 'bluetooth-printer'];
 const IOS = process.env.EXPO_OS === 'ios';
+const ROUNDING: Record<RoundingRule, { title: string; hint: string }> = {
+  none: { title: 'No rounding', hint: 'The bill is paid to the paisa.' },
+  whole: { title: 'To a whole taka', hint: '৳100.40 becomes ৳101, and ৳100.39 becomes ৳100.' },
+  down_0_10: { title: 'Down to 10 paisa', hint: '৳23.47 is paid as ৳23.40. Never rounded up.' },
+};
 const paperLabel = (width: string) => width === 'a4' ? 'A4' : width.replace('mm', ' mm');
 
 /** The settings a shop owner needs most: tax, discount, daily target, how customers pay, and a few rules about selling and stock. Each change is saved as it is made. */
@@ -118,7 +123,25 @@ export default function ShopSettingsScreen() {
     onSettled: () => void queryClient.invalidateQueries({ queryKey: ['settings'] }),
   });
 
+  /** Rounding is two rows on the server, so both are written, then the settings are read again to show what the server now holds. */
+  const [roundingOpen, setRoundingOpen] = useState(false);
+  const round = useMutation({
+    mutationFn: async (rule: RoundingRule) => {
+      for (const w of roundingWrites(rule)) await saveSetting(w.key, w.value);
+    },
+    onSuccess: () => {
+      haptics.success();
+      showToast({ text: t('Saved') });
+    },
+    onError: (e) => {
+      haptics.warning();
+      showToast({ text: t(describeSettingsError(e)) });
+    },
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: ['settings'] }),
+  });
+
   const own = (k: string) => !!shop?.ownHere.includes(k);
+  const roundingLocked = own(KEYS.roundingRule) || own(KEYS.roundWhole);
   const lockedNote = () => showToast({ text: t('This branch has its own setting. Change it on the computer.') });
   const confirmFlip = (key: SettingKey, on: boolean, title: string, body: string) =>
     Alert.alert(t(title), t(body), [{ text: t('Not now'), style: 'cancel' }, { text: t('Yes, change it'), onPress: () => flip.mutate({ key, on }) }]);
@@ -197,7 +220,7 @@ export default function ShopSettingsScreen() {
               <ValueRow icon="CreditCard" tone="info" title="Ways to pay" hint="Cash is always there. These are the other ways a customer can pay." value={t('{n} ways', { n: shop.methods.length })} onPress={() => router.push('/payment-methods')} />
               <ValueRow icon="Gift" tone="good" title="Customer points" hint="Customers earn points on what they buy and spend them at the till." value={readPoints(q.data ?? []).enabled ? t('On') : t('Off')} onPress={() => router.push('/points')} />
               {toggle(KEYS.partial, 'Users', 'info', 'Allow part payment', 'A customer can pay less than the bill. The rest is written on their account.', shop.partial)}
-              {toggle(KEYS.roundWhole, 'Cash', 'info', 'Round the bill to a whole taka', '৳100.40 becomes ৳101, and ৳100.39 becomes ৳100.', shop.roundWhole)}
+              <ValueRow icon="Cash" tone="info" title="Bill rounding" hint={ROUNDING[shop.rounding].hint} value={t(ROUNDING[shop.rounding].title)} locked={roundingLocked} onPress={canEdit ? () => (roundingLocked ? lockedNote() : setRoundingOpen(true)) : undefined} />
               {toggle(KEYS.refundPaid, 'Undo', 'info', 'Give money back only on paid bills', 'If a bill is not paid yet, collect the money first, then take the goods back.', shop.refundPaid)}
 
               <Section title="Stock" />
@@ -208,6 +231,16 @@ export default function ShopSettingsScreen() {
           ) : null}
         </View>
       </ScrollView>
+      <BottomSheet visible={roundingOpen} onClose={() => setRoundingOpen(false)} title="Bill rounding">
+        <View style={{ paddingHorizontal: Spacing.three, gap: Spacing.two }}>
+          {(Object.keys(ROUNDING) as RoundingRule[]).map((rule) => (
+            <Tap key={rule} accessibilityRole="radio" accessibilityState={{ checked: rule === shop?.rounding, disabled: round.isPending }} disabled={round.isPending} onPress={() => { setRoundingOpen(false); if (rule !== shop?.rounding) round.mutate(rule); }} style={{ gap: 2, justifyContent: 'center', paddingHorizontal: Spacing.three, paddingVertical: Spacing.two, minHeight: 56, backgroundColor: rule === shop?.rounding ? theme.brandSoft : theme.card }}>
+              <ThemedText type="bodyMedium">{ROUNDING[rule].title}</ThemedText>
+              <ThemedText type="caption" themeColor="textMuted">{ROUNDING[rule].hint}</ThemedText>
+            </Tap>
+          ))}
+        </View>
+      </BottomSheet>
       <BottomSheet visible={paperOpen} onClose={() => setPaperOpen(false)} title="Receipt paper">
         <View style={{ paddingHorizontal: Spacing.three, gap: Spacing.two }}>
           {PAPERS.map(({ width }) => (
