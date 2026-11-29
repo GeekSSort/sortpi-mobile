@@ -22,7 +22,7 @@ import { usePrefs } from '@/i18n/prefs';
 import { haptics } from '@/lib/haptics';
 import { useDebounced } from '@/lib/use-debounced';
 import { checkAddress, checkEmail, finishSignup, listSignupPlans, resendSignup, signupClient, startSignup, verifySignup } from '@/signup/api';
-import { addressProblem, CATEGORIES, describeSignupError, EMPTY_FORM, emailProblem, ownerProblem, resendWait, shopHost, shopProblem, signupBase, signupBody, slugify, STEPS, type ShopForm, type Step } from '@/signup/logic';
+import { addressProblem, CATEGORIES, defaultPlanCode, describeSignupError, EMPTY_FORM, emailProblem, offeredPlans, ownerProblem, resendWait, shopHost, shopProblem, signupBase, signupBody, slugify, STEPS, type ShopForm, type Step } from '@/signup/logic';
 
 /** The clock, read in handlers only (the resend wait counts from when a code was sent). */
 const nowMs = () => Date.now();
@@ -64,7 +64,7 @@ export default function SignupScreen() {
   const mailQ = useQuery({ queryKey: ['signup', 'email', mail], queryFn: () => checkEmail(client, mail), enabled: step === 'owner' && !emailProblem(mail), staleTime: 30_000 });
   const plansQ = useQuery({ queryKey: ['signup', 'plans'], queryFn: () => listSignupPlans(client), enabled: step === 'plan' });
   // The free plan is chosen to begin with, so nobody has to decide before they have seen the prices.
-  const planCode = form.planCode || (plansQ.data?.length ? (plansQ.data.find((p) => Number(p.price) <= 0) ?? plansQ.data[0]).code : '');
+  const planCode = form.planCode || defaultPlanCode(plansQ.data ?? []);
   const f: ShopForm = { ...form, address, planCode };
 
   useEffect(() => {
@@ -256,7 +256,7 @@ export default function SignupScreen() {
               </ThemedText>
             ) : null}
             {plansQ.isError ? <Notice>Could not load the plans. Check your internet and try again.</Notice> : null}
-            {plansQ.data?.map((p) => (
+            {offeredPlans(plansQ.data ?? []).map((p) => (
               <PlanOption key={p.id} plan={p} on={f.planCode === p.code} onPress={() => set({ planCode: p.code })} />
             ))}
           </>

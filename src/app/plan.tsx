@@ -2,8 +2,9 @@ import { useWideLandscape } from '@/hooks/use-wide-landscape';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Stack } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Keyboard, RefreshControl, ScrollView, View } from 'react-native';
+import { Alert, Keyboard, Linking, RefreshControl, ScrollView, View } from 'react-native';
 
+import { PLATFORM_DOMAIN } from '@/auth/platform';
 import { useSession } from '@/auth/session-provider';
 import { cancelRequest, fileRequest, getSubscription, listPlans, listRequests } from '@/billing/api';
 import { LIMIT_KEYS, LIMIT_WORD, METHODS, choiceFor, limitsLine, dayText, describeBillingError, meter, periodLine, priceLine, requestBody, requestLook, requestProblem, statusLook, type Plan, type RequestForm, type Subscription, type Tone, type UpgradeRequest } from '@/billing/logic';
@@ -114,7 +115,7 @@ export default function PlanScreen() {
 
         {plans.data?.length ? <Heading icon="CreditCard" title="Plans" /> : null}
         {plans.data?.map((p) => (
-          <PlanRow key={p.id} plan={p} sub={s} canMove={!!s && canManage && !pending && s.status !== 'SUSPENDED' && s.status !== 'CANCELLED'} onMove={() => setMoving(p)} />
+          <PlanRow key={p.id} plan={p} sub={s} canMove={!!s && canManage && !pending && s.status !== 'SUSPENDED' && s.status !== 'CANCELLED'} canContact={canManage} onMove={() => setMoving(p)} />
         ))}
         {s && canManage && !pending && plans.data?.length ? (
           <ThemedText type="caption" themeColor="textMuted">
@@ -217,7 +218,7 @@ function Usage({ s }: { s: Subscription }) {
   );
 }
 
-function PlanRow({ plan, sub, canMove, onMove }: { plan: Plan; sub: Subscription | null; canMove: boolean; onMove: () => void }) {
+function PlanRow({ plan, sub, canMove, canContact, onMove }: { plan: Plan; sub: Subscription | null; canMove: boolean; canContact: boolean; onMove: () => void }) {
   const { t } = usePrefs();
   const theme = useTheme();
   const tone = useTone();
@@ -257,6 +258,7 @@ function PlanRow({ plan, sub, canMove, onMove }: { plan: Plan; sub: Subscription
         </View>
       ) : null}
       {choice?.kind === 'ok' && canMove ? <Button title="Move to this plan" variant="secondary" onPress={onMove} /> : null}
+      {choice?.kind === 'quoted' && canContact ? <Button title="Contact sales" variant="secondary" onPress={() => void Linking.openURL(`https://${PLATFORM_DOMAIN}/contact`)} /> : null}
     </View>
   );
 }

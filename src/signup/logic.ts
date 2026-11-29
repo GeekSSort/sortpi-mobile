@@ -1,4 +1,5 @@
 import { ApiError } from '../api/client.ts';
+import { isQuoted, type Plan } from '../billing/logic.ts';
 
 /** What a new company says about itself. Kept as typed text until it is sent. */
 export type ShopForm = { shopName: string; address: string; category: string; ownerName: string; email: string; phone: string; planCode: string };
@@ -86,9 +87,20 @@ export function resendWait(sentAt: number, now: number, cooldown = 30): number {
   return Math.max(0, Math.ceil(cooldown - (now - sentAt) / 1000));
 }
 
+/** The plans a new shop may pick, as the website offers them: a quoted plan is set up by SortPi staff, and the server refuses it here. */
+export const offeredPlans = (plans: Plan[]): Plan[] => plans.filter((p) => !isQuoted(p));
+
+/** The plan chosen to begin with: the free one when there is one, else the first on offer. Blank when none is. */
+export function defaultPlanCode(plans: Plan[]): string {
+  const offered = offeredPlans(plans);
+  return (offered.find((p) => Number(p.price) <= 0) ?? offered[0])?.code ?? '';
+}
+
 export function describeSignupError(e: unknown): string {
   if (!(e instanceof ApiError)) return 'Something went wrong. Try again.';
   switch (e.code) {
+    case 'PLAN_QUOTED':
+      return 'SortPi sales sets up that plan. Go back and choose another.';
     case 'EMAIL_IN_USE':
       return 'That email already has an account. Sign in instead, or use another email.';
     case 'SUBDOMAIN_IN_USE':

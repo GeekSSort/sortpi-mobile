@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { ApiError } from '../api/client.ts';
-import { addressProblem, CATEGORIES, describeSignupError, emailProblem, EMPTY_FORM, ownerProblem, resendWait, shopHost, shopProblem, signupBase, signupBody, slugify } from './logic.ts';
+import { addressProblem, CATEGORIES, describeSignupError, emailProblem, defaultPlanCode, EMPTY_FORM, offeredPlans, ownerProblem, resendWait, shopHost, shopProblem, signupBase, signupBody, slugify } from './logic.ts';
 
 const ok = { ...EMPTY_FORM, shopName: 'Rahman Traders', address: 'rahman-traders', category: 'grocery', ownerName: 'A Rahman', email: 'a@b.com', planCode: 'free' };
 
@@ -71,4 +71,15 @@ test('refusals are said in words a shopkeeper can act on', () => {
   assert.equal(describeSignupError(new ApiError(400, 'VALIDATION_ERROR', 'x', { password: ['too short'] })), 'That password is not allowed. Use at least 8 characters.');
   assert.equal(describeSignupError(new ApiError(0, 'NETWORK_ERROR', 'x')), 'No connection. Nothing was lost. Try again.');
   assert.equal(describeSignupError(new Error('boom')), 'Something went wrong. Try again.');
+});
+
+test('a quoted plan is not offered at sign-up, nor chosen to begin with', () => {
+  const plan = (code: string, price: string, features: Record<string, unknown> = {}) => ({ id: code, code, name: code, description: '', price, interval: 'MONTHLY' as const, trial_days: 0, max_branches: 1, max_users: 3, max_products: 200, features });
+  const enterprise = plan('enterprise', '0', { custom_price: true });
+  const starter = plan('starter', '999');
+  assert.deepEqual(offeredPlans([starter, enterprise]), [starter]);
+  assert.equal(defaultPlanCode([enterprise, starter, plan('free', '0')]), 'free');
+  assert.equal(defaultPlanCode([enterprise, starter]), 'starter');
+  assert.equal(defaultPlanCode([enterprise]), '');
+  assert.equal(describeSignupError(new ApiError(400, 'PLAN_QUOTED', 'x')), 'SortPi sales sets up that plan. Go back and choose another.');
 });
