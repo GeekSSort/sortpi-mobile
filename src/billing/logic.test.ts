@@ -50,6 +50,14 @@ test('a price in a few words', () => {
   assert.equal(priceLine({ price: '15000', interval: 'YEARLY' }).text, '{amount} a year');
 });
 
+test('a quoted plan is not free, and is never offered as an upgrade', () => {
+  const features = { custom_price: true };
+  assert.deepEqual(priceLine({ price: '0.0000', interval: 'YEARLY', features }), { text: 'Custom price', vars: {} });
+  assert.deepEqual(choiceFor(sub(), plan('enterprise', { price: '0.0000', features, max_branches: null, max_users: null, max_products: null })), { kind: 'quoted' });
+  assert.deepEqual(choiceFor(sub({ plan: plan('enterprise', { features }) }), plan('enterprise', { features })), { kind: 'current' });
+  assert.equal(describeBillingError(new ApiError(400, 'PLAN_QUOTED', 'x')), 'SortPi sales sets up this plan. Contact them to move to it.');
+});
+
 test('a smaller plan is named before the shop pays, as the server would refuse it', () => {
   const s = sub();
   assert.deepEqual(choiceFor(s, plan('starter')), { kind: 'current' });

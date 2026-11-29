@@ -9,7 +9,7 @@ export type Interval = 'MONTHLY' | 'YEARLY';
 export type Limits = { max_branches: number | null; max_users: number | null; max_products: number | null };
 export type LimitKey = keyof Limits;
 
-export type Plan = { id: string; code: string; name: string; description: string; price: string; interval: Interval; trial_days: number } & Limits;
+export type Plan = { id: string; code: string; name: string; description: string; price: string; interval: Interval; trial_days: number; features?: Record<string, unknown> | null } & Limits;
 export type Subscription = {
   plan: Plan;
   status: Status;
@@ -85,18 +85,23 @@ export function meter(used: number | undefined, limit: number | null | undefined
   return { used: u, limit, pct, tone: u >= limit ? 'bad' : pct >= 80 ? 'warn' : 'good', full: u >= limit };
 }
 
-/** What a plan costs, in a few words. Free is free. */
-export function priceLine(p: Pick<Plan, 'price' | 'interval'>): { text: string; vars: Record<string, string> } {
+/** A quoted plan (`features.custom_price`, Enterprise): SortPi sales prices and sets it up. The server sends its price as 0 and refuses it at sign-up and as an upgrade request. */
+export const isQuoted = (p: Pick<Plan, 'features'>): boolean => p.features?.custom_price === true;
+
+/** What a plan costs, in a few words. Free is free; a quoted plan is not free, whatever number it carries. */
+export function priceLine(p: Pick<Plan, 'price' | 'interval' | 'features'>): { text: string; vars: Record<string, string> } {
+  if (isQuoted(p)) return { text: 'Custom price', vars: {} };
   const free = Number(p.price) <= 0;
   if (free) return { text: 'Free', vars: {} };
   return { text: p.interval === 'YEARLY' ? '{amount} a year' : '{amount} a month', vars: { amount: formatBDT(p.price, { dp: 0 }) } };
 }
 
-export type Choice = { kind: 'current' } | { kind: 'ok' } | { kind: 'smaller'; what: LimitKey[] };
+export type Choice = { kind: 'current' } | { kind: 'quoted' } | { kind: 'ok' } | { kind: 'smaller'; what: LimitKey[] };
 
 /** Can the shop move to this plan? The server refuses a plan with a lower ceiling than the current one; say which, before the shop pays. */
 export function choiceFor(sub: Pick<Subscription, 'plan' | 'limits'>, plan: Plan): Choice {
   if (plan.code === sub.plan.code) return { kind: 'current' };
+  if (isQuoted(plan)) return { kind: 'quoted' };
   const lower = LIMIT_KEYS.filter((k) => {
     const have = sub.limits[k] === undefined ? sub.plan[k] : sub.limits[k];
     const next = plan[k];
@@ -148,6 +153,8 @@ export function describeBillingError(e: unknown): string {
     switch (e.code) {
       case 'UPGRADE_REQUEST_PENDING':
         return 'A request is already waiting. Cancel it first, or wait for SortPi to check it.';
+      case 'PLAN_QUOTED':
+        return 'SortPi sales sets up this plan. Contact them to move to it.';
       case 'PLAN_UNCHANGED':
         return 'You are already on this plan.';
       case 'PLAN_DOWNGRADE_NOT_ALLOWED':
